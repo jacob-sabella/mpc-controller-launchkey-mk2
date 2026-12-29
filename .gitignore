@@ -1,0 +1,18 @@
+# Release zips (scripts/package.sh)
+dist/
+*.zip
+
+# Credentials
+*.pem
+*.key
+.env
+.env.*
+
+# Editors, OS and tooling
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

@@ -1,0 +1,43 @@
+name: CI
+
+# Offline checks on every push and pull request (scripts/check.sh): the script compiles, tests/run.lua passes against a
+# stand-in for MPC's script API, and Akai's own checker accepts the .ini and .lua. release.yml runs the same checks.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # inmusic-software/mpc-sdk, pinned to ONE commit: its controller-script checker is what the script is held to.
+  MPC_SDK_REF: 980ef41d3d19547b367a73c7c39dd8f3e40522c0
+
+jobs:
+  host:
+    # Pull requests from forks don't run: only pushes, branches of this repository and release.yml do.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    name: Linux (host)
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/checkout@v7
+        with:
+          repository: inmusic-software/mpc-sdk
+          ref: ${{ env.MPC_SDK_REF }}
+          path: .mpc-sdk
+
+      - name: Lua 5.4
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.4
+
+      - name: Compile, tests and Akai's checker
+        run: MPC_SDK=.mpc-sdk scripts/check.sh

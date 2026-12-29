@@ -1,0 +1,60 @@
+# Package the script and attach the zip to a DRAFT release tagged v<version>. Run it from the Actions tab with the version
+# in the VERSION file; the tag is made when the draft is published. A 0.x version is marked as a prerelease.
+# Try the draft's zip on an MPC before publishing it.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, the same as in the VERSION file, e.g. 0.1.0
+        required: true
+        type: string
+      dry_run:
+        description: Package only (the zip as a run artifact, no draft release)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    name: Release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The version matches the VERSION file
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          have=$(cat VERSION)
+          [ "$VERSION" = "$have" ] || { echo "::error::VERSION says $have, not $VERSION"; exit 1; }
+
+      - name: Package
+        env:
+          VERSION: ${{ inputs.version }}
+        run: scripts/package.sh "$VERSION"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LaunchkeyMk2-${{ inputs.version }}
+          path: dist/*.zip*
+
+      - name: Draft release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          pre=""; case "$VERSION" in 0.*) pre="--prerelease" ;; esac
+          gh release create "v$VERSION" dist/*.zip dist/*.sha256 --draft $pre --target "$GITHUB_SHA" \
+            --title "Launchkey MK2 controller script v$VERSION" \
+            --notes "Unzip, then copy the \`LaunchkeyMk2\` folder to \`MPC Documents/Devices/\` on the MPC's internal drive. The README in the zip has the rest."

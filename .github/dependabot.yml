@@ -1,0 +1,16 @@
+version: 2
+updates:
+  # Only the workflows have a package manager to watch. Akai's SDK, whose checker CI runs, is pinned to a commit on
+  # purpose (MPC_SDK_REF in ci.yml).
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    reviewers:
+      - jacob-sabella
+    groups:
+      actions:
+        patterns:
+          - "*"
