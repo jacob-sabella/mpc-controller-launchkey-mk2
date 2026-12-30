@@ -18,8 +18,12 @@ listed in the `.ini` from Novation's documentation and have not been plugged in.
 |---|---|
 | 8 knobs | Q-Links 1 to 8, whatever they are assigned to on the current screen |
 | 8 faders | Volume of tracks 1 to 8. The volume jumps to the fader as soon as it moves |
+| InControl button by the faders | While it is lit, the faders and the buttons under them work tracks 9 to 16 |
 | Master fader | Main output volume |
-| 8 buttons under the faders | Mute of tracks 1 to 8 |
+| 8 buttons under the faders | Mute of tracks 1 to 8 (they have no lights) |
+| Button under the master fader | Mute of the main output, lit red while it is muted |
+| Track left / right | Previous / next track |
+| Upper / lower round button | Pad bank up / down, A to H. Lit in the colour of the bank, dark when there is no further bank |
 | Rewind / fast forward | Back / forward one bar |
 | Stop, play, record | Stop, play, record |
 | Loop | Loop on and off |
@@ -27,13 +31,13 @@ listed in the `.ini` from Novation's documentation and have not been plugged in.
 | Pad lights | The MPC's own pad colours, as near as the keyboard's palette gets |
 | Keys, pitch and mod wheels | Unchanged: they play the current track |
 
-The Launchkey 25 has no faders or buttons under them; the rest is the same.
+The Launchkey 25 has no faders or buttons under them; the rest is the same. The InControl buttons for the knobs and the
+pads have no second layer: the script switches them straight back off.
 
 ## Requirements
 
 - An MPC standalone on **MPC OS 3.11 or later** (controller scripts arrived in 3.11).
-- A **Launchkey MK2** (25, 49 or 61) on the MPC's USB host port, in its basic mode: the three InControl buttons unlit,
-  which is how it powers up. It is not the Launchkey MK3 or MK4, the Launchkey Mini or the FLkey.
+- A **Launchkey MK2** (25, 49 or 61) on the MPC's USB host port. It is not the Launchkey MK3 or MK4, the Launchkey Mini or the FLkey.
 - A way to copy two files to the MPC's **internal** drive, into `MPC Documents/Devices/`. MPC only reads controller
   scripts from there.
 
@@ -58,15 +62,16 @@ To remove it, delete the folder and switch the setting off and on.
 - The lights are read ten times a second, because MPC does not tell a script when a pad colour changes.
 - The keyboard has a fixed palette of colours, so a light is the nearest one, not the exact colour.
 - The faders have no pickup: a fader that is not where the track's volume is makes it jump.
-- Only tracks 1 to 8 are reached. There is no banking to tracks 9 and up.
-- The round buttons beside the pads and the track buttons are not used.
-- InControl mode (the lit buttons) is not supported: with it on, the keyboard sends other messages.
+- Only tracks 1 to 16 are reached.
+- The knobs jump too. On the mixer screen the first Q-Link can be the current track's volume, so knob 1 moves it.
 
 ## How it works
 
 `launchkeyMk2.ini` names the keyboard's ports as MPC lists them, so MPC knows which device the script belongs to.
 `launchkeyMk2.lua` maps the knobs to the Q-Links and the pads to MPC's pads with MPC's own mappings, and handles the
-faders, buttons and transport itself. Pad lights go out on the keyboard's InControl port as notes on MIDI channel 16,
+faders, buttons and transport itself. On loading it turns on the keyboard's extended
+mode, which Novation's guide gives as the mode the InControl buttons work in, and turns it off again when it is
+unloaded. Pad lights go out on the keyboard's InControl port as notes on MIDI channel 16,
 with the palette number as the velocity (Novation's *Launchkey MK2 Programmer's Reference Guide*).
 
 It is written against Akai's controller-script documentation in

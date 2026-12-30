@@ -3,12 +3,16 @@
 -- https://github.com/jacob-sabella/mpc-controller-launchkey-mk2
 -- SPDX-License-Identifier: MIT
 --
--- Novation Launchkey MK2 (25/49/61) in its basic mode (InControl buttons unlit) on an MPC:
+-- Novation Launchkey MK2 (25/49/61) on an MPC:
 --   * 8 knobs            -> Q-Links 1-8 (absolute)
 --   * 8 faders           -> volume of tracks 1-8 (the level follows the fader at once)
 --   * master fader       -> main output volume
 --   * 8 buttons below    -> mute of tracks 1-8
+--   * button below the master fader -> mute of the main output, lit while muted
+--   * fader InControl button -> faders and mute buttons on tracks 9-16 while it is lit
 --   * transport buttons  -> bar back / bar forward / stop / play / loop / record
+--   * track buttons      -> previous / next track
+--   * round buttons      -> pad bank up / down, lit in the colour of the bank (dark when there is no further bank)
 --   * 16 pads            -> MPC pads 1-16 of the current bank, lit in the MPC's pad colours
 --                           (left 2x4 block = pads 1-8, right 2x4 block = pads 9-16)
 -- Keys, pitch and mod wheels are left unmapped, so they play tracks as usual.
@@ -17,11 +21,32 @@
 ----------------------------------------- CONSTANTS -------------------------------------------
 
 local controlChannel = 0;              -- zero-based: MIDI channel 1
+local inControlChannel = 15;           -- MIDI channel 16, on the InControl port
+local controlChannels = { controlChannel, inControlChannel };
 
 local knobCCs = { 21, 22, 23, 24, 25, 26, 27, 28 };
 local faderCCs = { 41, 42, 43, 44, 45, 46, 47, 48 };
 local masterFaderCC = 7;
 local muteButtonCCs = { 51, 52, 53, 54, 55, 56, 57, 58 };
+local masterMuteCC = 59;               -- its light is the same number
+local tracksPerBank = 8;
+
+local trackLeftCC = 103;
+local trackRightCC = 102;
+local bankUpCC = 104;                  -- upper round button; its light is the same number
+local bankDownCC = 105;                -- lower round button
+local roundButtonChannels = { 0, 9, 15 };  -- the guide does not say which one they send on
+local lastPadBank = 7;                 -- banks are 0 to 7, A to H
+-- Palette numbers for banks A to H: red, orange, yellow, green, cyan, blue, purple, pink.
+local bankLights = { 5, 9, 13, 21, 37, 45, 49, 57 };
+
+-- Notes on the InControl port that switch a mode on (velocity 127) or off (0). The keyboard sends them back, and sends
+-- them when an InControl button is pressed. Novation's guide has the buttons working in extended mode, so the script turns it on.
+local extendedModeNote = 12;
+local knobModeNote = 13;
+local faderModeNote = 14;
+local padModeNote = 15;
+local modeNotes = { extendedModeNote, knobModeNote, faderModeNote, padModeNote };
 
 local rewindCC = 112;
 local forwardCC = 113;
@@ -36,7 +61,7 @@ local firstPadNote = 36;               -- pad n (zero-based, MPC order) sends an
 local numPads = 16;
 
 local inControlPortIndex = 1;          -- second output line of the .ini
-local lightChannel = 15;               -- pad lights are set on MIDI channel 16
+local lightChannel = 15;               -- lights are set on MIDI channel 16
 local resetLightsCC = 0;
 local lightPollMs = 100;
 
@@ -53,8 +78,11 @@ local paletteWhite = 3;
 
 ------------------------------------- SHARED VARIABLES ----------------------------------------
 
-local faderForCC = {};                 -- cc -> zero-based track index
-local muteForCC = {};                  -- cc -> zero-based track index
+local faderForCC = {};                 -- cc -> zero-based position in the bank
+local muteForCC = {};                  -- cc -> zero-based position in the bank
+local firstTrack = 0;                  -- zero-based track of fader 1: 0 or tracksPerBank
+local shownMasterMute = nil;           -- master mute light last sent
+local shownBank = nil;                 -- pad bank the round buttons were last lit for
 local shownLight = {};                 -- zero-based pad -> palette number last sent
 
 ----------------------------------------- FUNCTIONS -------------------------------------------
@@ -62,6 +90,9 @@ local shownLight = {};                 -- zero-based pad -> palette number last 
 local function resetState()
     faderForCC = {};
     muteForCC = {};
+    firstTrack = 0;
+    shownMasterMute = nil;
+    shownBank = nil;
     shownLight = {};
     for i, cc in ipairs(faderCCs) do
         faderForCC[cc] = i - 1;
@@ -141,6 +172,24 @@ local function clearPadLights()
     shownLight = {};
 end
 
+local function updateBankLights()
+    local bank = mpc.controlSurface.pads.CurrentBank.value;
+    if shownBank ~= bank then
+        shownBank = bank;
+        local light = bankLights[bank + 1] or 0;
+        launchkeyMk2.midiOut.SendMIDICC(lightChannel, bankUpCC, bank < lastPadBank and light or 0, inControlPortIndex);
+        launchkeyMk2.midiOut.SendMIDICC(lightChannel, bankDownCC, bank > 0 and light or 0, inControlPortIndex);
+    end
+end
+
+local function changeBank(step)
+    local bank = mpc.controlSurface.pads.CurrentBank.value + step;
+    if bank >= 0 and bank <= lastPadBank then
+        mpc.controlSurface.pads.CurrentBank.value = bank;
+        updateBankLights();
+    end
+end
+
 local function mainOutput()
     local masters = mpc.tracks.masterTracks;
     for i = 0, masters.Count.value - 1 do
@@ -149,6 +198,33 @@ local function mainOutput()
         end
     end
     return nil;
+end
+
+local function updateMasterMuteLight()
+    local output = mainOutput();
+    local muted = output ~= nil and output.Mute.value;
+    if shownMasterMute ~= muted then
+        shownMasterMute = muted;
+        launchkeyMk2.midiOut.SendMIDICC(lightChannel, masterMuteCC, muted and 127 or 0, inControlPortIndex);
+    end
+end
+
+local function setMode(note, on)
+    launchkeyMk2.midiOut.SendMIDINoteOn(inControlChannel, note, on and 127 or 0, inControlPortIndex);
+end
+
+local function handleMode(note, on)
+    if note == faderModeNote then
+        firstTrack = on and tracksPerBank or 0;
+    elseif on and (note == knobModeNote or note == padModeNote) then
+        setMode(note, false);          -- these have no second layer: straight back to normal
+    end
+    if note ~= knobModeNote then
+        -- The keyboard drops lights when it changes mode: send them all again on the next timer.
+        shownLight = {};
+        shownMasterMute = nil;
+        shownBank = nil;
+    end
 end
 
 local function handleFader(trackIndex, value)
@@ -161,6 +237,14 @@ local function handleMasterFader(value)
     local output = mainOutput();
     if output ~= nil then
         output.Volume.value = value / 127;
+    end
+end
+
+local function handleMasterMute()
+    local output = mainOutput();
+    if output ~= nil then
+        output.Mute.value = not output.Mute.value;
+        updateMasterMuteLight();
     end
 end
 
@@ -191,9 +275,15 @@ end
 ---------------------------- Called from MPC ---------------------------
 
 function launchkeyMk2.HandleMIDINoteOn(channel, note, velocity)
+    if channel == inControlChannel then
+        handleMode(note, velocity > 0);
+    end
 end
 
 function launchkeyMk2.HandleMIDINoteOff(channel, note, velocity)
+    if channel == inControlChannel then
+        handleMode(note, false);
+    end
 end
 
 function launchkeyMk2.HandleMIDICC(channel, cc, value)
@@ -204,7 +294,7 @@ function launchkeyMk2.HandleMIDICC(channel, cc, value)
 
     local faderIndex = faderForCC[cc];
     if faderIndex ~= nil then
-        handleFader(faderIndex, value);
+        handleFader(firstTrack + faderIndex, value);
         return;
     end
 
@@ -215,7 +305,17 @@ function launchkeyMk2.HandleMIDICC(channel, cc, value)
 
     local muteIndex = muteForCC[cc];
     if muteIndex ~= nil then
-        handleMute(muteIndex);
+        handleMute(firstTrack + muteIndex);
+    elseif cc == masterMuteCC then
+        handleMasterMute();
+    elseif cc == trackLeftCC then
+        mpc.tracks.currentTrack.Previous();
+    elseif cc == trackRightCC then
+        mpc.tracks.currentTrack.Next();
+    elseif cc == bankUpCC then
+        changeBank(1);
+    elseif cc == bankDownCC then
+        changeBank(-1);
     else
         handleTransport(cc);
     end
@@ -226,6 +326,8 @@ end
 
 function launchkeyMk2.HandleTimer()
     updatePadLights();
+    updateBankLights();
+    updateMasterMuteLight();
 end
 
 function launchkeyMk2.OnLoad()
@@ -235,25 +337,43 @@ function launchkeyMk2.OnLoad()
         launchkeyMk2.mappings.controlSurface.qlinks.AddAbsoluteCCToQLink(controlChannel, cc, i - 1);
     end
 
-    for _, cc in ipairs(faderCCs) do
-        launchkeyMk2.mappings.script.AddCCToScript(controlChannel, cc);
+    for _, channel in ipairs(controlChannels) do
+        for _, cc in ipairs(faderCCs) do
+            launchkeyMk2.mappings.script.AddCCToScript(channel, cc);
+        end
+        launchkeyMk2.mappings.script.AddCCToScript(channel, masterFaderCC);
+        for _, cc in ipairs(muteButtonCCs) do
+            launchkeyMk2.mappings.script.AddCCToScript(channel, cc);
+        end
+        launchkeyMk2.mappings.script.AddCCToScript(channel, masterMuteCC);
+        launchkeyMk2.mappings.script.AddCCToScript(channel, trackLeftCC);
+        launchkeyMk2.mappings.script.AddCCToScript(channel, trackRightCC);
+        for _, cc in ipairs(transportCCs) do
+            launchkeyMk2.mappings.script.AddCCToScript(channel, cc);
+        end
     end
-    launchkeyMk2.mappings.script.AddCCToScript(controlChannel, masterFaderCC);
-
-    for _, cc in ipairs(muteButtonCCs) do
-        launchkeyMk2.mappings.script.AddCCToScript(controlChannel, cc);
+    for _, channel in ipairs(roundButtonChannels) do
+        launchkeyMk2.mappings.script.AddCCToScript(channel, bankUpCC);
+        launchkeyMk2.mappings.script.AddCCToScript(channel, bankDownCC);
     end
-    for _, cc in ipairs(transportCCs) do
-        launchkeyMk2.mappings.script.AddCCToScript(controlChannel, cc);
+    for _, note in ipairs(modeNotes) do
+        launchkeyMk2.mappings.script.AddNoteToScript(inControlChannel, note);
     end
 
     for pad = 0, numPads - 1 do
         launchkeyMk2.mappings.pads.AddNoteToMpcPad(padChannel, firstPadNote + pad, pad);
     end
 
+    setMode(extendedModeNote, true);
+    setMode(knobModeNote, false);
+    setMode(faderModeNote, false);
+    setMode(padModeNote, false);
+
     -- Pad colours cannot be listened to, so they are read on a timer.
     clearPadLights();
     updatePadLights();
+    updateBankLights();
+    updateMasterMuteLight();
     launchkeyMk2.timer.Start(lightPollMs);
 
     print("launchkeyMk2: loaded");
@@ -262,6 +382,7 @@ end
 function launchkeyMk2.OnUnload()
     launchkeyMk2.timer.Stop();
     clearPadLights();
+    setMode(extendedModeNote, false);  -- also turns the master mute light off
 
     for pad = 0, numPads - 1 do
         launchkeyMk2.mappings.pads.RemoveNoteToMpcPad(padChannel, firstPadNote + pad);
@@ -271,15 +392,26 @@ function launchkeyMk2.OnUnload()
         launchkeyMk2.mappings.controlSurface.qlinks.RemoveAbsoluteCCToQLink(controlChannel, cc);
     end
 
-    for _, cc in ipairs(faderCCs) do
-        launchkeyMk2.mappings.script.RemoveCCToScript(controlChannel, cc);
+    for _, channel in ipairs(controlChannels) do
+        for _, cc in ipairs(faderCCs) do
+            launchkeyMk2.mappings.script.RemoveCCToScript(channel, cc);
+        end
+        launchkeyMk2.mappings.script.RemoveCCToScript(channel, masterFaderCC);
+        for _, cc in ipairs(muteButtonCCs) do
+            launchkeyMk2.mappings.script.RemoveCCToScript(channel, cc);
+        end
+        launchkeyMk2.mappings.script.RemoveCCToScript(channel, masterMuteCC);
+        launchkeyMk2.mappings.script.RemoveCCToScript(channel, trackLeftCC);
+        launchkeyMk2.mappings.script.RemoveCCToScript(channel, trackRightCC);
+        for _, cc in ipairs(transportCCs) do
+            launchkeyMk2.mappings.script.RemoveCCToScript(channel, cc);
+        end
     end
-    launchkeyMk2.mappings.script.RemoveCCToScript(controlChannel, masterFaderCC);
-
-    for _, cc in ipairs(muteButtonCCs) do
-        launchkeyMk2.mappings.script.RemoveCCToScript(controlChannel, cc);
+    for _, channel in ipairs(roundButtonChannels) do
+        launchkeyMk2.mappings.script.RemoveCCToScript(channel, bankUpCC);
+        launchkeyMk2.mappings.script.RemoveCCToScript(channel, bankDownCC);
     end
-    for _, cc in ipairs(transportCCs) do
-        launchkeyMk2.mappings.script.RemoveCCToScript(controlChannel, cc);
+    for _, note in ipairs(modeNotes) do
+        launchkeyMk2.mappings.script.RemoveNoteToScript(inControlChannel, note);
     end
 end
