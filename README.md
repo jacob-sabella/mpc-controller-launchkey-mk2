@@ -9,8 +9,9 @@ A controller script for Akai MPC standalones (MPC OS 3.11 and later) that puts a
 faders, buttons and pads to work when the keyboard is plugged into the MPC's USB port. The keys and wheels already play
 tracks without it; this adds the rest.
 
-**Status: 1.0.1, tested on one setup.** A Launchkey MK2 49 on an MPC Key 37 (MPC OS 3.11.0.12). The 25 and 61 are
-listed in the `.ini` from Novation's documentation and have not been plugged in.
+**Status: 1.1.0, tested on one setup.** A Launchkey MK2 49 on an MPC Key 37 (MPC OS 3.11.0.12). The layer for tracks
+9 to 16 was checked by its messages only, in a project with fewer tracks. The 25 and 61 are listed in the `.ini` from
+Novation's documentation and have not been plugged in.
 
 ## What the controls do
 
@@ -86,7 +87,7 @@ Akai's SDK, runs Akai's own checker on it. It needs Lua 5.4 and Python 3. CI run
 
 ## Releases
 
-Run **Release** from the Actions tab (or `gh workflow run release.yml -f version=1.0.1`) with the version in the
+Run **Release** from the Actions tab (or `gh workflow run release.yml -f version=1.1.0`) with the version in the
 `VERSION` file. It runs the checks, zips the folder with `scripts/package.sh` and attaches the zip to a **draft**
 release tagged `v<version>`. The zip holds the one `LaunchkeyMk2` folder, which is the layout the
 [Open MPC catalog](https://github.com/open-mpc/mpc-vst-plugins) lists controller scripts in; publish it after trying the zip on an MPC. 0.x versions are prereleases. `tested.json`

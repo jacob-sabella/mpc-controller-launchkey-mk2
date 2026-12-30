@@ -1,5 +1,6 @@
 [
   {"version": "0.1.0", "device": "MPC Key 37", "firmware": "3.11.0.12", "controller": "Launchkey MK2 49", "date": "2026-12-29"},
   {"version": "1.0.0", "device": "MPC Key 37", "firmware": "3.11.0.12", "controller": "Launchkey MK2 49", "date": "2026-12-29"},
-  {"version": "1.0.1", "device": "MPC Key 37", "firmware": "3.11.0.12", "controller": "Launchkey MK2 49", "date": "2026-12-30"}
+  {"version": "1.0.1", "device": "MPC Key 37", "firmware": "3.11.0.12", "controller": "Launchkey MK2 49", "date": "2026-12-30"},
+  {"version": "1.1.0", "device": "MPC Key 37", "firmware": "3.11.0.12", "controller": "Launchkey MK2 49", "date": "2026-12-30"}
 ]
