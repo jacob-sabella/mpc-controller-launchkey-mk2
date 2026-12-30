@@ -57,4 +57,4 @@ jobs:
           pre=""; case "$VERSION" in 0.*) pre="--prerelease" ;; esac
           gh release create "v$VERSION" dist/*.zip dist/*.sha256 --draft $pre --target "$GITHUB_SHA" \
             --title "Launchkey MK2 controller script v$VERSION" \
-            --notes "Unzip, then copy the \`LaunchkeyMk2\` folder to \`MPC Documents/Devices/\` on the MPC's internal drive. The README in the zip has the rest."
+            --notes "Unzip, then copy the \`LaunchkeyMk2\` folder to \`MPC Documents/Devices/\` on the MPC's internal drive. The README of the repository has the rest."
